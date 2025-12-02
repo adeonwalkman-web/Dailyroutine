@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Daily Routine Challenge - Canvas Quiz</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+        sans-serif;
+      background: linear-gradient(135deg, #4facfe, #00f2fe);
+    }
+
+    .canvas-wrapper {
+      width: 95vw;
+      max-width: 900px;
+      aspect-ratio: 3 / 2;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+      border-radius: 18px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <div class="canvas-wrapper">
+    <canvas id="quizCanvas" width="900" height="600"></canvas>
+  </div>
+
+  <script>
+    // ==========================
+    // DATA: QUIZ QUESTIONS
+    // ==========================
+    const questions = [
+      {
+        question: "What do you usually do first in the morning?",
+        options: ["Have dinner", "Go to bed", "Get up", "Do homework"],
+        correctIndex: 2
+      },
+      {
+        question: "Choose the daily routine verb:",
+        options: ["Run", "Blue", "Happy", "Chair"],
+        correctIndex: 0
+      },
+      {
+        question: "What do you normally do at night?",
+        options: ["Go to school", "Have lunch", "Go to bed", "Brush my teeth"],
+        correctIndex: 2
+      },
+      {
+        question: "Complete: I ____ my teeth.",
+        options: ["brush", "watch", "listen", "cook"],
+        correctIndex: 0
+      },
+      {
+        question: "When do you usually have breakfast?",
+        options: ["In the morning", "At midnight", "In the evening", "Never"],
+        correctIndex: 0
+      },
+      {
+        question: "What do you do after school?",
+        options: ["Sleep in class", "Do homework", "Get up", "Have breakfast"],
+        correctIndex: 1
+      },
+      {
+        question: "Choose the correct answer: I go to school ____ 7:00.",
+        options: ["in", "on", "at", "for"],
+        correctIndex: 2
+      },
+      {
+        question: "Which is a daily routine?",
+        options: ["Play video games all day", "Brush my hair", "Fly to the moon", "Buy a car"],
+        correctIndex: 1
+      }
+    ];
+
+    // ==========================
+    // STATE
+    // ==========================
+    const canvas = document.getElementById("quizCanvas");
+    const ctx = canvas.getContext("2d");
+
+    let currentQuestionIndex = 0;
+    let score = 0;
+    let state = "question"; // "question", "feedback", "end"
+    let selectedOptionIndex = null;
+    let lastAnswerCorrect = false;
+
+    // Option hit boxes (for click detection)
+    const optionBoxes = [];
+
+    // "Next" / "Restart" button hit box
+    const buttonBox = {
+      x: 330,
+      y: 480,
+      width: 240,
+      height: 60
+    };
+
+    // ==========================
+    // DRAW HELPERS
+    // ==========================
+    function clearCanvas() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    function drawRoundedRect(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
+    function drawBackground() {
+      // Header
+      ctx.fillStyle = "#0f6efc";
+      ctx.fillRect(0, 0, canvas.width, 90);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 28px system-ui";
+      ctx.textAlign = "left";
+      ctx.fillText("Daily Routine Challenge", 30, 55);
+
+      // Subheader
+      ctx.font = "16px system-ui";
+      ctx.fillText("Level A1 · Mobile Canvas Quiz", 30, 80);
+
+      // Footer stripe
+      ctx.fillStyle = "#f5f7fb";
+      ctx.fillRect(0, 540, canvas.width, 60);
+
+      // Progress
+      const total = questions.length;
+      const current = currentQuestionIndex + 1;
+      const progressText = `Question ${current} / ${total}`;
+      ctx.fillStyle = "#6b7280";
+      ctx.font = "16px system-ui";
+      ctx.textAlign = "right";
+      ctx.fillText(progressText, canvas.width - 30, 55);
+
+      const barWidth = 250;
+      const barHeight = 10;
+      const barX = canvas.width - 30 - barWidth;
+      const barY = 65;
+      ctx.fillStyle = "#e5e7eb";
+      ctx.fillRect(barX, barY, barWidth, barHeight);
+      const filledWidth = (current / total) * barWidth;
+      ctx.fillStyle = "#22c55e";
+      ctx.fillRect(barX, barY, filledWidth, barHeight);
+    }
+
+    function wrapText(text, x, y, maxWidth, lineHeight) {
+      const words = text.split(" ");
+      let line = "";
+      for (let n = 0; n < words.length; n++) {
+        const testLine = line + words[n] + " ";
+        const metrics = ctx.measureText(testLine);
+        const testWidth = metrics.width;
+        if (testWidth > maxWidth && n > 0) {
+          ctx.fillText(line, x, y);
+          line = words[n] + " ";
+          y += lineHeight;
+        } else {
+          line = testLine;
+        }
+      }
+      ctx.fillText(line, x, y);
+      return y;
+    }
+
+    // ==========================
+    // MAIN DRAWING FUNCTIONS
+    // ==========================
+    function drawQuestion() {
+      clearCanvas();
+      drawBackground();
+
+      const q = questions[currentQuestionIndex];
+
+      // Card background
+      drawRoundedRect(60, 110, 780, 410, 20);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+
+      // Question text
+      ctx.fillStyle = "#111827";
+      ctx.font = "bold 22px system-ui";
+      ctx.textAlign = "left";
+      let textY = 160;
+      textY = wrapText(q.question, 90, textY, 720, 28);
+
+      // Emoji hint
+      ctx.font = "20px system-ui";
+      ctx.fillStyle = "#4b5563";
+      ctx.fillText("💡 Choose the correct answer:", 90, textY + 35);
+
+      // Options
+      optionBoxes.length = 0;
+      const baseY = textY + 70;
+      const optionHeight = 60;
+      const gap = 15;
+
+      for (let i = 0; i < q.options.length; i++) {
+        const boxX = 90;
+        const boxY = baseY + i * (optionHeight + gap);
+        const boxW = 720;
+        const boxH = optionHeight;
+
+        // Background
+        drawRoundedRect(boxX, boxY, boxW, boxH, 12);
+        ctx.fillStyle = "#f3f4ff";
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#d1d5ff";
+        ctx.stroke();
+
+        // Text
+        ctx.font = "18px system-ui";
+        ctx.fillStyle = "#111827";
+        ctx.textAlign = "left";
+        ctx.fillText(q.options[i], boxX + 20, boxY + 37);
+
+        optionBoxes.push({ x: boxX, y: boxY, width: boxW, height: boxH });
+      }
+
+      // Footer text
+      ctx.font = "16px system-ui";
+      ctx.fillStyle = "#6b7280";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        "Tap an option to answer",
+        canvas.width / 2,
+        canvas.height - 25
+      );
+    }
+
+    function drawFeedback() {
+      clearCanvas();
+      drawBackground();
+
+      const q = questions[currentQuestionIndex];
+
+      // Card
+      drawRoundedRect(80, 130, 740, 340, 20);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+
+      // Result
+      ctx.textAlign = "center";
+      ctx.font = "bold 30px system-ui";
+      if (lastAnswerCorrect) {
+        ctx.fillStyle = "#16a34a";
+        ctx.fillText("✅ Correct!", canvas.width / 2, 200);
+      } else {
+        ctx.fillStyle = "#dc2626";
+        ctx.fillText("❌ Try again!", canvas.width / 2, 200);
+      }
+
+      // Show correct answer
+      ctx.font = "20px system-ui";
+      ctx.fillStyle = "#111827";
+      ctx.fillText("Correct answer:", canvas.width / 2, 250);
+
+      ctx.font = "22px system-ui";
+      ctx.fillStyle = "#2563eb";
+      ctx.fillText(
+        q.options[q.correctIndex],
+        canvas.width / 2,
+        285
+      );
+
+      // Score
+      ctx.font = "18px system-ui";
+      ctx.fillStyle = "#6b7280";
+      ctx.fillText(
+        `Score: ${score} / ${questions.length}`,
+        canvas.width / 2,
+        325
+      );
+
+      // Next button
+      drawRoundedRect(buttonBox.x, buttonBox.y, buttonBox.width, buttonBox.height, 18);
+      ctx.fillStyle = "#0f6efc";
+      ctx.fill();
+      ctx.strokeStyle = "#1d4ed8";
+      ctx.stroke();
+
+      ctx.font = "20px system-ui";
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      const label =
+        currentQuestionIndex === questions.length - 1 ? "See results" : "Next";
+      ctx.fillText(label, buttonBox.x + buttonBox.width / 2, buttonBox.y + 38);
+
+      // Hint
+      ctx.font = "15px system-ui";
+      ctx.fillStyle = "#6b7280";
+      ctx.fillText(
+        "Tap the button to continue",
+        canvas.width / 2,
+        canvas.height - 25
+      );
+    }
+
+    function drawEndScreen() {
+      clearCanvas();
+      drawBackground();
+
+      // Card
+      drawRoundedRect(80, 130, 740, 340, 20);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+
+      ctx.textAlign = "center";
+      ctx.font = "bold 30px system-ui";
+      ctx.fillStyle = "#111827";
+      ctx.fillText("Quiz completed!", canvas.width / 2, 200);
+
+      const percentage = Math.round((score / questions.length) * 100);
+
+      ctx.font = "24px system-ui";
+      ctx.fillStyle = "#16a34a";
+      ctx.fillText(
+        `Your score: ${score} / ${questions.length}  (${percentage}%)`,
+        canvas.width / 2,
+        250
+      );
+
+      let message = "";
+      if (percentage >= 80) {
+        message = "Great job! You know your daily routine very well. 🎉";
+      } else if (percentage >= 50) {
+        message = "Good! Keep practicing your daily routine words. 🙂";
+      } else {
+        message = "Don't worry, try again and you will improve! 💪";
+      }
+
+      ctx.font = "18px system-ui";
+      ctx.fillStyle = "#4b5563";
+      wrapText(message, canvas.width / 2 - 260, 300, 520, 26);
+
+      // Restart button
+      drawRoundedRect(buttonBox.x, buttonBox.y, buttonBox.width, buttonBox.height, 18);
+      ctx.fillStyle = "#0f6efc";
+      ctx.fill();
+      ctx.strokeStyle = "#1d4ed8";
+      ctx.stroke();
+
+      ctx.font = "20px system-ui";
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        "Restart quiz",
+        buttonBox.x + buttonBox.width / 2,
+        buttonBox.y + 38
+      );
+
+      ctx.font = "15px system-ui";
+      ctx.fillStyle = "#6b7280";
+      ctx.fillText(
+        "Tap the button to play again",
+        canvas.width / 2,
+        canvas.height - 25
+      );
+    }
+
+    // ==========================
+    // LOGIC
+    // ==========================
+    function handleOptionClick(x, y) {
+      if (state !== "question") return;
+
+      const q = questions[currentQuestionIndex];
+
+      for (let i = 0; i < optionBoxes.length; i++) {
+        const box = optionBoxes[i];
+        if (
+          x >= box.x &&
+          x <= box.x + box.width &&
+          y >= box.y &&
+          y <= box.y + box.height
+        ) {
+          selectedOptionIndex = i;
+          lastAnswerCorrect = i === q.correctIndex;
+          if (lastAnswerCorrect) score++;
+          state = "feedback";
+          drawFeedback();
+          break;
+        }
+      }
+    }
+
+    function handleButtonClick(x, y) {
+      if (state === "feedback") {
+        if (
+          x >= buttonBox.x &&
+          x <= buttonBox.x + buttonBox.width &&
+          y >= buttonBox.y &&
+          y <= buttonBox.y + buttonBox.height
+        ) {
+          // Next question or end
+          if (currentQuestionIndex < questions.length - 1) {
+            currentQuestionIndex++;
+            selectedOptionIndex = null;
+            state = "question";
+            drawQuestion();
+          } else {
+            state = "end";
+            drawEndScreen();
+          }
+        }
+      } else if (state === "end") {
+        if (
+          x >= buttonBox.x &&
+          x <= buttonBox.x + buttonBox.width &&
+          y >= buttonBox.y &&
+          y <= buttonBox.y + buttonBox.height
+        ) {
+          // Restart quiz
+          currentQuestionIndex = 0;
+          score = 0;
+          selectedOptionIndex = null;
+          state = "question";
+          drawQuestion();
+        }
+      }
+    }
+
+    // ==========================
+    // EVENTS
+    // ==========================
+    function getCanvasCoordinates(evt) {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
+      const clientY = evt.touches ? evt.touches[0].clientY : evt.clientY;
+      const x = ((clientX - rect.left) / rect.width) * canvas.width;
+      const y = ((clientY - rect.top) / rect.height) * canvas.height;
+      return { x, y };
+    }
+
+    function onPointerDown(evt) {
+      evt.preventDefault();
+      const { x, y } = getCanvasCoordinates(evt);
+      if (state === "question") {
+        handleOptionClick(x, y);
+      } else if (state === "feedback" || state === "end") {
+        handleButtonClick(x, y);
+      }
+    }
+
+    canvas.addEventListener("click", onPointerDown);
+    canvas.addEventListener("touchstart", onPointerDown, { passive: false });
+
+    // ==========================
+    // INIT
+    // ==========================
+    drawQuestion();
+  </script>
+</body>
+</html>
